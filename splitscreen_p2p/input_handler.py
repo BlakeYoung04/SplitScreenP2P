@@ -199,13 +199,23 @@ class ClientInputReader:
                     (5, GamepadButtons.RB),
                     (6, GamepadButtons.BACK),
                     (7, GamepadButtons.START),
-                    (8, GamepadButtons.GUIDE),
-                    (9, GamepadButtons.L_THUMB),
-                    (10, GamepadButtons.R_THUMB),
+                    (8, GamepadButtons.L_THUMB),
+                    (9, GamepadButtons.R_THUMB),
+                    (10, GamepadButtons.GUIDE),
                 ]
                 for btn_idx, mask in mapping:
                     if btn_idx < num_btns and self.joystick.get_button(btn_idx):
                         buttons |= mask
+                if self.joystick.get_numhats() > 0:
+                    hx, hy = self.joystick.get_hat(0)
+                    if hy > 0:
+                        buttons |= GamepadButtons.DPAD_UP
+                    elif hy < 0:
+                        buttons |= GamepadButtons.DPAD_DOWN
+                    if hx < 0:
+                        buttons |= GamepadButtons.DPAD_LEFT
+                    elif hx > 0:
+                        buttons |= GamepadButtons.DPAD_RIGHT
             except Exception:
                 pass
 

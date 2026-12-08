@@ -49,21 +49,21 @@ GAMEPAD_HEADER_SIZE = struct.calcsize(GAMEPAD_HEADER_FORMAT)
 
 # Gamepad Button Bitmask Flags
 class GamepadButtons:
-    A = 1 << 0
-    B = 1 << 1
-    X = 1 << 2
-    Y = 1 << 3
-    LB = 1 << 4
-    RB = 1 << 5
-    BACK = 1 << 6
-    START = 1 << 7
-    GUIDE = 1 << 8
-    L_THUMB = 1 << 9
-    R_THUMB = 1 << 10
-    DPAD_UP = 1 << 11
-    DPAD_DOWN = 1 << 12
-    DPAD_LEFT = 1 << 13
-    DPAD_RIGHT = 1 << 14
+    DPAD_UP = 0x0001
+    DPAD_DOWN = 0x0002
+    DPAD_LEFT = 0x0004
+    DPAD_RIGHT = 0x0008
+    START = 0x0010
+    BACK = 0x0020
+    L_THUMB = 0x0040
+    R_THUMB = 0x0080
+    LB = 0x0100
+    RB = 0x0200
+    GUIDE = 0x0400
+    A = 0x1000
+    B = 0x2000
+    X = 0x4000
+    Y = 0x8000
 
 class VideoFlags:
     KEYFRAME = 1 << 0
