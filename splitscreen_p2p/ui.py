@@ -6,6 +6,8 @@ Built with Pygame-CE (SDL2). Provides Launcher GUI, Host Monitor, and Client Vie
 import os
 import sys
 import time
+import tkinter as tk
+from tkinter import ttk
 import pygame
 import cv2
 import numpy as np
@@ -22,19 +24,14 @@ from splitscreen_p2p.p2p_wifi import get_local_ip_addresses, get_wifi_direct_ins
 class AppUI:
     """Main UI application for launcher, host monitor, and client renderer."""
     def __init__(self):
-        pygame.init()
-        pygame.font.init()
-        pygame.display.set_caption("SplitScreenP2P - Off-Grid Game Streamer")
-
-        self.font_large = pygame.font.SysFont("Segoe UI", 28, bold=True)
-        self.font_med = pygame.font.SysFont("Segoe UI", 20, bold=True)
-        self.font_small = pygame.font.SysFont("Segoe UI", 16)
-        self.font_mono = pygame.font.SysFont("Consolas", 14)
-
         self.screen_w = 1000
         self.screen_h = 650
-        self.screen = pygame.display.set_mode((self.screen_w, self.screen_h), pygame.RESIZABLE)
-        self.clock = pygame.time.Clock()
+        self.screen = None
+        self.clock = None
+        self.font_large = None
+        self.font_med = None
+        self.font_small = None
+        self.font_mono = None
 
         # UI State
         self.state = "LAUNCHER"  # "LAUNCHER", "HOST", "CLIENT"
@@ -51,256 +48,196 @@ class AppUI:
         self.hud_visible = True
         self.fullscreen = False
 
+    def _init_pygame(self, caption: str):
+        """Initializes Pygame-CE window and fonts for Host Monitor or Client Viewport."""
+        pygame.init()
+        pygame.font.init()
+        pygame.display.set_caption(caption)
+        self.font_large = pygame.font.SysFont("Segoe UI", 28, bold=True)
+        self.font_med = pygame.font.SysFont("Segoe UI", 20, bold=True)
+        self.font_small = pygame.font.SysFont("Segoe UI", 16)
+        self.font_mono = pygame.font.SysFont("Consolas", 14)
+        self.screen = pygame.display.set_mode((self.screen_w, self.screen_h), pygame.RESIZABLE)
+        self.clock = pygame.time.Clock()
+
     def run_launcher(self):
-        """Displays interactive launcher to pick Host or Client mode."""
-        running = True
+        """Displays native OS launcher to pick Host or Client mode."""
         local_ips = get_local_ip_addresses()
         ip_display = ", ".join(local_ips) if local_ips else "127.0.0.1"
 
-        while running and self.state == "LAUNCHER":
-            # Layout Rectangles
-            card1_rect = pygame.Rect(80, 130, 390, 420)
-            btn1_rect = pygame.Rect(110, 465, 330, 55)
-            chk_full_rect = pygame.Rect(110, 375, 320, 26)
-            chk_demo_rect = pygame.Rect(110, 415, 260, 26)
+        while self.state == "LAUNCHER":
+            action = {"mode": None, "ip": None}
 
-            card2_rect = pygame.Rect(530, 130, 390, 420)
-            btn2_rect = pygame.Rect(560, 465, 330, 55)
-            tb_rect = pygame.Rect(560, 310, 330, 45)
+            root = tk.Tk()
+            root.title("SplitScreenP2P - Off-Grid Game Streamer")
+            root.resizable(False, False)
 
-            help_btn_rect = pygame.Rect(320, 580, 360, 42)
+            main_frame = ttk.Frame(root, padding=16)
+            main_frame.pack(fill="both", expand=True)
 
-            modal_w, modal_h = 740, 510
-            modal_rect = pygame.Rect(self.screen_w // 2 - modal_w // 2, self.screen_h // 2 - modal_h // 2, modal_w, modal_h)
-            btn_close_help = pygame.Rect(self.screen_w // 2 - 90, modal_rect.bottom - 60, 180, 45)
+            # Header
+            ttk.Label(
+                main_frame,
+                text="SplitScreenP2P",
+                font=("Segoe UI", 16, "bold"),
+            ).pack(anchor="w")
+            ttk.Label(
+                main_frame,
+                text="Off-Grid Peer-to-Peer Split-Screen Desktop Streamer",
+            ).pack(anchor="w", pady=(0, 12))
 
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    running = False
-                    return
+            # Two-column container
+            cols = ttk.Frame(main_frame)
+            cols.pack(fill="both", expand=True)
+            cols.columnconfigure(0, weight=1, uniform="col")
+            cols.columnconfigure(1, weight=1, uniform="col")
 
-                elif event.type == pygame.VIDEORESIZE:
-                    self.screen_w, self.screen_h = event.w, event.h
-                    self.screen = pygame.display.set_mode((self.screen_w, self.screen_h), pygame.RESIZABLE)
+            # --- Host Frame ---
+            host_frame = ttk.LabelFrame(cols, text="Host Game Stream", padding=12)
+            host_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
 
-                elif event.type == pygame.KEYDOWN:
-                    if self.show_wifi_help:
-                        if event.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_h):
-                            self.show_wifi_help = False
-                    else:
-                        if event.key == pygame.K_h:
-                            self.show_wifi_help = True
-                        elif self.input_active:
-                            if event.key == pygame.K_RETURN:
-                                self.start_client(self.input_ip.strip() or None)
-                            elif event.key == pygame.K_BACKSPACE:
-                                self.input_ip = self.input_ip[:-1]
-                            elif event.key == pygame.K_ESCAPE:
-                                self.input_active = False
-                            elif event.key == pygame.K_v and (pygame.key.get_mods() & pygame.KMOD_CTRL):
-                                try:
-                                    import ctypes
-                                    u32 = ctypes.windll.user32
-                                    k32 = ctypes.windll.kernel32
-                                    if u32.OpenClipboard(0):
-                                        h = u32.GetClipboardData(13)  # CF_UNICODETEXT
-                                        if h:
-                                            ptr = k32.GlobalLock(h)
-                                            clip = ctypes.c_wchar_p(ptr).value
-                                            k32.GlobalUnlock(h)
-                                            for ch in (clip or "").strip():
-                                                if ch in "0123456789.:-abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_":
-                                                    self.input_ip += ch
-                                        u32.CloseClipboard()
-                                except Exception:
-                                    pass
-                            else:
-                                if event.unicode and event.unicode in "0123456789.:-abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_":
-                                    self.input_ip += event.unicode
+            ttk.Label(
+                host_frame,
+                text="Captures display, partitions viewports,\nand streams slices to connected peers.",
+            ).pack(anchor="w", pady=(0, 10))
 
-                elif event.type == pygame.MOUSEBUTTONDOWN:
-                    if self.show_wifi_help:
-                        if btn_close_help.collidepoint(event.pos) or not modal_rect.collidepoint(event.pos):
-                            self.show_wifi_help = False
-                    else:
-                        # Check IP input box click
-                        if tb_rect.collidepoint(event.pos):
-                            self.input_active = True
-                        else:
-                            self.input_active = False
-
-                        # Host button
-                        if btn1_rect.collidepoint(event.pos):
-                            self.start_host()
-
-                        # Client button
-                        elif btn2_rect.collidepoint(event.pos):
-                            self.start_client(self.input_ip.strip() or None)
-
-                        # Fullscreen broadcast checkbox
-                        elif chk_full_rect.collidepoint(event.pos):
-                            self.default_broadcast_fullscreen = not self.default_broadcast_fullscreen
-
-                        # Demo checkbox
-                        elif chk_demo_rect.collidepoint(event.pos):
-                            self.force_demo = not self.force_demo
-
-                        # Help button
-                        elif help_btn_rect.collidepoint(event.pos):
-                            self.show_wifi_help = True
-
-            # Draw Launcher Base UI
-            self.screen.fill((18, 22, 32))  # Dark Slate Background
-
-            # Title Header
-            title_surf = self.font_large.render("SplitScreenP2P", True, (0, 220, 255))
-            self.screen.blit(title_surf, (80, 40))
-
-            subtitle_surf = self.font_small.render(
-                "Off-Grid Peer-to-Peer Split-Screen Desktop Streamer & Anti-Screen-Peeking System",
-                True, (170, 185, 205)
+            ttk.Label(host_frame, text="Your Direct IP(s):").pack(anchor="w")
+            ttk.Label(host_frame, text=ip_display, font=("Consolas", 10)).pack(
+                anchor="w", pady=(0, 10)
             )
-            self.screen.blit(subtitle_surf, (80, 80))
 
-            # --- CARD 1: HOST SERVER ---
-            pygame.draw.rect(self.screen, (26, 32, 48), card1_rect, border_radius=12)
-            pygame.draw.rect(self.screen, (40, 52, 78), card1_rect, width=2, border_radius=12)
+            ttk.Label(host_frame, text="Split Mode: 4-Player Quadrants").pack(
+                anchor="w", pady=(0, 10)
+            )
 
-            c1_title = self.font_med.render("Host Game Stream", True, (255, 255, 255))
-            self.screen.blit(c1_title, (110, 155))
+            var_full = tk.BooleanVar(value=self.default_broadcast_fullscreen)
+            var_demo = tk.BooleanVar(value=self.force_demo)
 
-            c1_desc = self.font_small.render("Captures display, partitions viewports,", True, (160, 175, 195))
-            c1_desc2 = self.font_small.render("and streams slices to connected peers.", True, (160, 175, 195))
-            self.screen.blit(c1_desc, (110, 195))
-            self.screen.blit(c1_desc2, (110, 220))
+            ttk.Checkbutton(
+                host_frame,
+                text="Broadcast Fullscreen to all clients",
+                variable=var_full,
+            ).pack(anchor="w", pady=2)
+            ttk.Checkbutton(
+                host_frame,
+                text="Use Built-in Demo Canvas",
+                variable=var_demo,
+            ).pack(anchor="w", pady=(2, 12))
 
-            ip_lbl = self.font_small.render("Your Direct IP(s):", True, (200, 200, 200))
-            self.screen.blit(ip_lbl, (110, 265))
-            ip_val = self.font_mono.render(ip_display, True, (0, 230, 180))
-            self.screen.blit(ip_val, (110, 290))
+            def on_start_host():
+                self.default_broadcast_fullscreen = var_full.get()
+                self.force_demo = var_demo.get()
+                action["mode"] = "HOST"
+                root.destroy()
 
-            mode_lbl = self.font_small.render(f"Split Mode: 4-Player Quadrants", True, (200, 200, 200))
-            self.screen.blit(mode_lbl, (110, 335))
+            ttk.Button(
+                host_frame, text="Start Host Server", command=on_start_host
+            ).pack(fill="x", side="bottom", ipady=4)
 
-            # Broadcast Fullscreen initial checkbox
-            chk_f_color = (0, 220, 150) if self.default_broadcast_fullscreen else (60, 70, 90)
-            pygame.draw.rect(self.screen, chk_f_color, (110, 377, 18, 18), border_radius=4)
-            full_txt = self.font_small.render("Broadcast Fullscreen to all clients", True, (220, 220, 220))
-            self.screen.blit(full_txt, (136, 376))
+            # --- Client Frame ---
+            client_frame = ttk.LabelFrame(cols, text="Join Peer Stream", padding=12)
+            client_frame.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
 
-            # Demo checkbox
-            chk_color = (0, 220, 150) if self.force_demo else (60, 70, 90)
-            pygame.draw.rect(self.screen, chk_color, (110, 417, 18, 18), border_radius=4)
-            demo_txt = self.font_small.render("Use Built-in Demo Canvas", True, (220, 220, 220))
-            self.screen.blit(demo_txt, (136, 416))
+            ttk.Label(
+                client_frame,
+                text="Receives your assigned quadrant stream\nand forwards your gamepad to the host.",
+            ).pack(anchor="w", pady=(0, 10))
 
-            # Host Button
-            pygame.draw.rect(self.screen, (0, 140, 255), btn1_rect, border_radius=8)
-            btn1_txt = self.font_med.render("Start Host Server", True, (255, 255, 255))
-            self.screen.blit(btn1_txt, (110 + 75, 477))
+            ttk.Label(
+                client_frame, text="Host IP (leave blank for auto-discovery):"
+            ).pack(anchor="w", pady=(0, 4))
 
-            # --- CARD 2: JOIN CLIENT ---
-            pygame.draw.rect(self.screen, (26, 32, 48), card2_rect, border_radius=12)
-            pygame.draw.rect(self.screen, (40, 52, 78), card2_rect, width=2, border_radius=12)
+            var_ip = tk.StringVar(value=self.input_ip)
+            ip_entry = ttk.Entry(client_frame, textvariable=var_ip, font=("Consolas", 10))
+            ip_entry.pack(fill="x", pady=(0, 10))
 
-            c2_title = self.font_med.render("Join Peer Stream", True, (255, 255, 255))
-            self.screen.blit(c2_title, (560, 155))
+            ttk.Label(
+                client_frame, text="Controller: Auto-detects Xbox, PS, or WASD"
+            ).pack(anchor="w", pady=(0, 12))
 
-            c2_desc = self.font_small.render("Receives your assigned quadrant stream", True, (160, 175, 195))
-            c2_desc2 = self.font_small.render("and forwards your gamepad to the host.", True, (160, 175, 195))
-            self.screen.blit(c2_desc, (560, 195))
-            self.screen.blit(c2_desc2, (560, 220))
+            def on_start_client(_event=None):
+                self.input_ip = var_ip.get().strip()
+                action["mode"] = "CLIENT"
+                action["ip"] = self.input_ip or None
+                root.destroy()
 
-            target_lbl = self.font_small.render("Host IP (Click below to edit or type):", True, (200, 200, 200))
-            self.screen.blit(target_lbl, (560, 280))
+            ip_entry.bind("<Return>", on_start_client)
 
-            # IP Textbox
-            tb_border = (0, 240, 255) if self.input_active else (70, 90, 120)
-            tb_bg = (24, 30, 44) if self.input_active else (16, 20, 30)
-            pygame.draw.rect(self.screen, tb_bg, tb_rect, border_radius=6)
-            pygame.draw.rect(self.screen, tb_border, tb_rect, width=(2 if self.input_active else 1), border_radius=6)
+            ttk.Button(
+                client_frame, text="Connect to Host", command=on_start_client
+            ).pack(fill="x", side="bottom", ipady=4)
 
-            cursor_str = "|" if (self.input_active and int(time.time() * 2) % 2 == 0) else ""
-            if self.input_ip:
-                in_surf = self.font_mono.render(self.input_ip + cursor_str, True, (255, 255, 255))
+            # --- Wi-Fi Direct Help Dialog ---
+            def open_wifi_help(_event=None):
+                dlg = tk.Toplevel(root)
+                dlg.title("Off-Grid Wi-Fi Direct / Hotspot Setup")
+                dlg.resizable(False, False)
+                dlg.transient(root)
+                dlg.grab_set()
+
+                body = ttk.Frame(dlg, padding=16)
+                body.pack(fill="both", expand=True)
+
+                ttk.Label(
+                    body,
+                    text="Connect devices directly with zero external router or internet:",
+                    font=("Segoe UI", 10, "bold"),
+                ).pack(anchor="w", pady=(0, 10))
+
+                sections = [
+                    (
+                        "1. Windows Host (Instant Mobile Hotspot):",
+                        "• Go to Windows Settings -> Network & Internet -> Mobile Hotspot.\n"
+                        "• Toggle Mobile Hotspot to ON (no cellular/WAN required).\n"
+                        "• Client computers connect directly to this Wi-Fi network.\n"
+                        "• Default Host IP: typically 192.168.137.1 (or auto-discovered!).",
+                    ),
+                    (
+                        "2. Linux Host (NetworkManager Hotspot):",
+                        "• Run: nmcli dev wifi hotspot ifname wlan0 ssid SplitP2P password splitscreen123\n"
+                        "• Peers connect to SSID 'SplitP2P' with password 'splitscreen123'.\n"
+                        "• Default Host IP: typically 10.42.0.1.",
+                    ),
+                    (
+                        "3. Direct Ethernet Cable / Link-Local:",
+                        "• You can also link two laptops directly via an Ethernet cable with auto IP.",
+                    ),
+                ]
+                for heading, text in sections:
+                    ttk.Label(body, text=heading, font=("Segoe UI", 9, "bold")).pack(
+                        anchor="w", pady=(6, 2)
+                    )
+                    ttk.Label(body, text=text, justify="left").pack(
+                        anchor="w", padx=(12, 0)
+                    )
+
+                ttk.Button(body, text="Close [ESC]", command=dlg.destroy).pack(
+                    pady=(14, 0), ipadx=12
+                )
+                dlg.bind("<Escape>", lambda _e: dlg.destroy())
+
+            ttk.Button(
+                main_frame,
+                text="Wi-Fi Direct / Hotspot Setup [H]",
+                command=open_wifi_help,
+            ).pack(pady=(12, 0), ipadx=12)
+
+            root.bind("<h>", open_wifi_help)
+            root.bind("<H>", open_wifi_help)
+
+            def on_close():
+                action["mode"] = "QUIT"
+                root.destroy()
+
+            root.protocol("WM_DELETE_WINDOW", on_close)
+            root.mainloop()
+
+            if action["mode"] == "HOST":
+                self.start_host()
+            elif action["mode"] == "CLIENT":
+                self.start_client(action["ip"])
             else:
-                if self.input_active:
-                    in_surf = self.font_mono.render(cursor_str or " ", True, (0, 240, 255))
-                else:
-                    in_surf = self.font_mono.render("Leave blank for Auto-Discovery...", True, (100, 120, 145))
-            self.screen.blit(in_surf, (575, 322))
-
-            hint_txt = self.font_small.render("Controller: Auto-detects Xbox, PS, or WASD", True, (140, 190, 150))
-            self.screen.blit(hint_txt, (560, 385))
-
-            # Client Button
-            pygame.draw.rect(self.screen, (0, 190, 120), btn2_rect, border_radius=8)
-            btn2_txt = self.font_med.render("Connect to Host", True, (255, 255, 255))
-            self.screen.blit(btn2_txt, (560 + 85, 477))
-
-            # Bottom Wi-Fi Direct Instructions Button
-            pygame.draw.rect(self.screen, (32, 42, 64), help_btn_rect, border_radius=6)
-            pygame.draw.rect(self.screen, (0, 180, 230), help_btn_rect, width=1, border_radius=6)
-            help_txt = self.font_small.render("Press 'H' or Click for Wi-Fi Direct Setup", True, (0, 220, 255))
-            self.screen.blit(help_txt, (355, 590))
-
-            # --- MODAL: WI-FI DIRECT / OFFLINE SETUP ---
-            if self.show_wifi_help:
-                # Dim background
-                overlay = pygame.Surface((self.screen_w, self.screen_h), pygame.SRCALPHA)
-                overlay.fill((0, 0, 0, 190))
-                self.screen.blit(overlay, (0, 0))
-
-                # Modal Body
-                pygame.draw.rect(self.screen, (22, 28, 42), modal_rect, border_radius=14)
-                pygame.draw.rect(self.screen, (0, 200, 255), modal_rect, width=2, border_radius=14)
-
-                m_title = self.font_large.render("Off-Grid Wi-Fi Direct / Hotspot Setup", True, (0, 240, 255))
-                self.screen.blit(m_title, (modal_rect.x + 30, modal_rect.y + 25))
-
-                sub = self.font_small.render("Connect devices directly with zero external router or internet:", True, (180, 195, 215))
-                self.screen.blit(sub, (modal_rect.x + 30, modal_rect.y + 65))
-
-                # Section 1: Windows
-                w_title = self.font_med.render("1. Windows Host (Instant Mobile Hotspot):", True, (255, 220, 80))
-                self.screen.blit(w_title, (modal_rect.x + 30, modal_rect.y + 105))
-
-                w_steps = [
-                    "• Go to Windows Settings -> Network & Internet -> Mobile Hotspot.",
-                    "• Toggle Mobile Hotspot to ON (no cellular/WAN required).",
-                    "• Client computers connect directly to this Wi-Fi network.",
-                    "• Default Host IP: typically 192.168.137.1 (or auto-discovered!)."
-                ]
-                for idx, line in enumerate(w_steps):
-                    t = self.font_small.render(line, True, (210, 220, 235))
-                    self.screen.blit(t, (modal_rect.x + 45, modal_rect.y + 135 + idx * 24))
-
-                # Section 2: Linux
-                l_title = self.font_med.render("2. Linux Host (NetworkManager Hotspot):", True, (80, 220, 160))
-                self.screen.blit(l_title, (modal_rect.x + 30, modal_rect.y + 245))
-
-                l_steps = [
-                    "• Run: nmcli dev wifi hotspot ifname wlan0 ssid SplitP2P password splitscreen123",
-                    "• Peers connect to SSID 'SplitP2P' with password 'splitscreen123'.",
-                    "• Default Host IP: typically 10.42.0.1."
-                ]
-                for idx, line in enumerate(l_steps):
-                    t = self.font_small.render(line, True, (210, 220, 235))
-                    self.screen.blit(t, (modal_rect.x + 45, modal_rect.y + 275 + idx * 24))
-
-                # Section 3: Ad-Hoc & Direct Cable
-                a_title = self.font_med.render("3. Direct Ethernet Cable / Link-Local:", True, (180, 160, 255))
-                self.screen.blit(a_title, (modal_rect.x + 30, modal_rect.y + 365))
-                a_step = self.font_small.render("• You can also link two laptops directly via an Ethernet cable with auto IP.", True, (210, 220, 235))
-                self.screen.blit(a_step, (modal_rect.x + 45, modal_rect.y + 395))
-
-                # Close Button
-                pygame.draw.rect(self.screen, (0, 140, 255), btn_close_help, border_radius=8)
-                close_txt = self.font_med.render("Close [ESC]", True, (255, 255, 255))
-                self.screen.blit(close_txt, (btn_close_help.x + 35, btn_close_help.y + 10))
-
-            pygame.display.flip()
-            self.clock.tick(60)
+                return
 
     def start_host(self):
         """Initializes and runs Host Monitor mode."""
@@ -308,6 +245,7 @@ class AppUI:
         self.host_server = HostServer(force_demo=self.force_demo, split_mode=self.selected_split_mode)
         self.host_server.broadcast_fullscreen = self.default_broadcast_fullscreen
         self.host_server.start()
+        self._init_pygame("SplitScreenP2P - Host Monitor [ACTIVE]")
         self.run_host_monitor()
 
     def run_host_monitor(self):
@@ -408,6 +346,7 @@ class AppUI:
             print("[Client] Connection failed; returning to launcher.")
             self.state = "LAUNCHER"
             return
+        self._init_pygame("SplitScreenP2P - Client Viewport")
         self.run_client_viewport()
 
     def run_client_viewport(self):
